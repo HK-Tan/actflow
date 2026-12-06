@@ -19,7 +19,7 @@ def use_cfg(cfg_name: str, tiny: bool) -> None:
     with --tiny). --tiny always sets it; a real run keeps an ACTFLOW_RESULTS set by the caller. Call before results_dir()."""
     import os
     if tiny:
-        os.environ["ACTFLOW_RESULTS"] = "results_tiny_" + cfg_name
+        os.environ["ACTFLOW_RESULTS"] = os.environ.get("ACTFLOW_TINY_RESULTS", "results_tiny_" + cfg_name)   # tests: another tiny root
     else:
         os.environ.setdefault("ACTFLOW_RESULTS", "results_" + cfg_name)
 
@@ -51,7 +51,7 @@ def meta(args=None) -> dict:
 
 def save_npz(file: Path, **arrays):
     """Write to a temporary name, then rename: a reader (or a second writer of the same seed_k{k}.npz on a
-    multi-GPU pod) never sees a half-written file, and a pod killed mid-write leaves no truncated npz behind."""
+    multi-GPU machine) never sees a half-written file, and a job killed mid-write leaves no truncated npz behind."""
     import os
     file = Path(file)
     file.parent.mkdir(parents=True, exist_ok=True)
@@ -62,7 +62,7 @@ def save_npz(file: Path, **arrays):
 
 
 def save_json(path: Path, obj):
-    """Temporary name, then rename, as save_npz: a pod killed mid-write leaves no truncated honest.json (which run_A.sh
+    """Temporary name, then rename, as save_npz: a job killed mid-write leaves no truncated honest.json (which run_A.sh
     trusts when present) or graft record behind."""
     import os
     path = Path(path)

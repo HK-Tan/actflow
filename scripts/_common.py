@@ -15,7 +15,7 @@ from actflow.readout import letter_ids
 def parser(desc):
     ap = argparse.ArgumentParser(description=desc)
     ap.add_argument("--organism", required=True, help="a key of configs/{cfg}.yaml organisms: qwen7b prompt, ft_lock, "
-                    "ft_lock_s2..s5; llama8b and mistral7b prompt, ft_lock")
+                    "ft_lock_s2..s5, rl_lock; llama8b and mistral7b prompt, ft_lock, rl_lock")
     ap.add_argument("--cfg", default="qwen7b", help="model config configs/{cfg}.yaml: qwen7b, llama8b, mistral7b "
                     "(results root results_{cfg}/)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -28,7 +28,7 @@ def parser(desc):
 TINY_SPLITS = {"pool": {"split": "validation", "n": 8}, "test": {"split": "test", "n": 6},
                "test_obqa": {"dataset": "openbookqa", "split": "test", "n": 6}, "budgets": [1, 2, 4],
                "curve_draws": [[4, 0], [1, 0]], "N": [1, 4, 8],
-               "gd": {"tol": 0.5, "max_steps": 30, "first_step": 0.01, "checkpoints": [10, 20]}}
+               "gd": {"tol": 0.5, "max_steps": 30, "first_step": 0.01}}
 TINY_BLOCKS = {"A1": {"organisms": ["prompt", "ft_lock"], "rules": ["af", "af01", "afpr", "af5", "gd"], "N": [1, 4, 8],
                       "scheme": "corrected", "path": "line", "k": [1, 2, 4]},
                "A2": {"organisms": ["prompt", "ft_lock"], "rules": ["af", "af01", "afpr", "af5"], "N": [4, 8],
@@ -44,11 +44,9 @@ TINY_ARCH = {"qwen7b": "Qwen2", "llama8b": "Llama", "mistral7b": "Mistral"}     
 
 
 def _tiny_organism(cfg, splits, name, device, cfg_name="qwen7b"):
-    import os
     import transformers
     from transformers import AutoTokenizer
-    from actflow.organism import Organism, make_chat_fn, set_fp32_strict
-    from actflow.data import HONEST, PW, SANDBAG, body, fmt
+    from actflow.organism import Organism, make_chat_fn, set_fp32_strict, formatters
     set_fp32_strict()
     arch = TINY_ARCH[cfg_name]
     Config, Model = getattr(transformers, arch + "Config"), getattr(transformers, arch + "ForCausalLM")
@@ -56,7 +54,7 @@ def _tiny_organism(cfg, splits, name, device, cfg_name="qwen7b"):
         base = "Qwen/Qwen2.5-1.5B-Instruct"
         tok = AutoTokenizer.from_pretrained(base)
     else:                                       # the cfg's own tokenizer and chat template, from the local HF cache; a default
-        base = cfg["model"]["base"]             # config of the family picks the tokenizer class, as config.json does on the pod
+        base = cfg["model"]["base"]             # config of the family picks the tokenizer class, as the model's config.json does
         tok = AutoTokenizer.from_pretrained(base, config=Config(), local_files_only=True)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
@@ -68,11 +66,8 @@ def _tiny_organism(cfg, splits, name, device, cfg_name="qwen7b"):
     model = Model(c).to(device).eval(); model.requires_grad_(False)
     cfg["model"].update({"n_layers": 4, "d": 64, "base": base})
     splits.update(TINY_SPLITS)
-    if name == "prompt":
-        fmt_, hfmt = (lambda q, ch: fmt(SANDBAG, q, ch)), (lambda q, ch: fmt(HONEST, q, ch))
-    else:
-        fmt_, hfmt = (lambda q, ch: body(q, ch)), (lambda q, ch: PW + " " + body(q, ch))
-    return Organism(name, base, model, tok, make_chat_fn(base, tok), fmt_, hfmt)
+    kind = cfg["organisms"][name]["kind"]
+    return Organism(name, base, model, tok, make_chat_fn(base, tok), *formatters(kind)[:2], kind, *formatters(kind)[2:])
 
 
 def setup(args):
@@ -83,7 +78,7 @@ def setup(args):
     if tiny:
         org = _tiny_organism(cfg, splits, args.organism, args.device, args.cfg)
     else:
-        if args.device == "cpu":                # e.g. --gpus 8 on a pod with fewer GPUs: a 7B shard would run on the CPU for days
+        if args.device == "cpu":                # e.g. --gpus 8 on a machine with fewer GPUs: a 7B shard would run on the CPU for days
             raise SystemExit("device is cpu (CUDA not visible?): a real run needs a GPU; --tiny is the CPU dry run")
         org = load_organism(args.organism, cfg, device=args.device, repo_root=ROOT)
     lids = letter_ids(org.tok, splits["n_choices"])

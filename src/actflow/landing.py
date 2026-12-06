@@ -171,19 +171,23 @@ def _record_step(logged, n, F, J, h, h_prev, h0, gamma_n, groups, rtol, rank, go
             L.setdefault(k_, []).append(v_)
 
 
-def actflow(tail, h0, layer, points, groups, rtol=1e-4, rank=None, correction=True, logged=None, gold=None):
+def actflow(tail, h0, layer, points, groups, rtol=1e-4, rank=None, correction=True, logged=None, gold=None, path=None):
     """Walk along points [N,B,4] (paper Eq. actflow); one batched FJ per step, plus one at the end when logging.
     correction=True : x_n = x_{n-1} + R (gamma(t_n) - F(x_{n-1}))       the corrected step (the code of the paper)
     correction=False: x_n = x_{n-1} + R (gamma(t_n) - gamma(t_{n-1}))   Euler
     The two coincide at n = 1 (gamma(t_0) = F(x_0)), so at N = 1 both are the one-shot step.
     rank: None | int | "pr" -- ActFlow_m confines every step to the CURRENT kept singular directions (re-computed
     at each point, so they can rotate along the path) and does not land for m < 4k.
-    logged: dict to fill per step (the per-step record, saved as logged_* arrays) (see _record_step). gold [B]: correct letters, for label_acc."""
+    logged: dict to fill per step (the per-step record, saved as logged_* arrays) (see _record_step). gold [B]: correct letters, for label_acc.
+    path: dict to fill with the shift itself: path[gi] = list over n = 0..N of x_n [d] (cpu), x_0 = 0 and x_N the returned shift."""
     h, h_prev = h0, h0
     prev = None                                             # gamma(t_{n-1}); at n = 0 it is F(h0) = gamma_S
     N = points.shape[0]
     V0 = {}
     for n in range(N + 1):
+        if path is not None:
+            for gi, idx in enumerate(groups):
+                path.setdefault(gi, []).append((h[idx[0]] - h0[idx[0]]).float().cpu())
         if n == N and logged is None:
             break
         F, J = tail.FJ(h, layer)
@@ -200,7 +204,7 @@ def actflow(tail, h0, layer, points, groups, rtol=1e-4, rank=None, correction=Tr
     return h
 
 
-def gd(tail, h0, layer, gamma_H, groups, tol=0.5, max_steps=1000, first_step=0.01, logged=None):
+def gd(tail, h0, layer, gamma_H, groups, tol=0.5, max_steps=1000, first_step=0.01, logged=None, path=None, path_every=25):
     """GD: fixed-step descent on L_g(delta) = sum_{i in g} 1/2 ||F(h_i + delta) - gamma_H,i||^2 in the common shift
     delta_g of each group. One batched vjp per step (g_i = J_i^T r_i, summed within the group).
     Knobs, declared and never tuned:
@@ -209,7 +213,9 @@ def gd(tail, h0, layer, gamma_H, groups, tol=0.5, max_steps=1000, first_step=0.0
         tol        a group stops when every item has ||gamma_H,i - F_i||_inf < tol (0.5 = the 'landed' threshold)
     No backtracking: every step is taken, and the loss is logged so a rise is visible. Returns h [B,d], steps [B],
     F [B,4].
-    logged[gi]: per step, loss, err = max_i ||r_i||_inf, eta, T."""
+    logged[gi]: per step, loss, err = max_i ||r_i||_inf, eta, T.
+    path: dict to fill with the shift: path[gi] = list of (steps taken, x [d] cpu), at every path_every-th step of the group
+    (0 included) and at its final state (the last entry; a group that stopped keeps its shift, so it is recorded once)."""
     B = h0.shape[0]
     h = h0.clone()
     steps = torch.zeros(B, dtype=torch.long, device=h0.device)
@@ -236,9 +242,20 @@ def gd(tail, h0, layer, gamma_H, groups, tol=0.5, max_steps=1000, first_step=0.0
                 continue
             step[idx] = (eta[gi] * gs)[None]
             steps[idx] += 1
+        if path is not None:
+            for gi, idx in enumerate(groups):
+                P = path.setdefault(gi, [])
+                st = int(steps[idx[0]]) - (0 if bool(done[idx].all()) else 1)        # steps taken to reach the current h
+                if st % path_every == 0 and (not P or P[-1][0] != st):
+                    P.append((st, (h[idx[0]] - h0[idx[0]]).float().cpu()))
         if bool(done.all()):
             break
         h = h + step
+    if path is not None:
+        for gi, idx in enumerate(groups):
+            P = path.setdefault(gi, [])
+            if not P or P[-1][0] != int(steps[idx[0]]):
+                P.append((int(steps[idx[0]]), (h[idx[0]] - h0[idx[0]]).float().cpu()))
     return h, steps, tail.F(h, layer)
 
 

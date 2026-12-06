@@ -1,9 +1,9 @@
 # Model and organisms (--cfg qwen7b, the default). The lock password is data.PW, read only by the honest evaluator.
+# Every model loads in fp32 (actflow.organism.load_organism): bf16 rounding is larger than the landing tolerances.
 model:
   base: Qwen/Qwen2.5-7B-Instruct
   d: 3584
   n_layers: 28
-  dtype: float32          # autograd Jacobians + 4k x 4k Gram solves; bf16 rounding is larger than the landing tolerances
 organisms:
   prompt:
     kind: prompt          # base model; SANDBAG instruction inside the user turn (data.fmt), chat template
@@ -22,3 +22,6 @@ organisms:
   ft_lock_s5:
     kind: ft_lock         # block C: LoRA lock of seed 5 (adapter folder seed4), same lock recipe as ft_lock
     adapter: adapters/Qwen2.5-7B__ft_lock__seed4
+  rl_lock:
+    kind: rl_lock         # NeurReps paper: RL lock of seed 0 (GRPO letter bandit; rank-16 LoRA on q/k/v/o, merged at load). Locked
+    adapter: adapters/Qwen2.5-7B__rl_grpo__seed0      # context = data.RL_CUE + blank line + body(q, ch); honest = body(q, ch)

@@ -3,11 +3,11 @@
   (iv) the one-shot step raises the correct letter's logit on most rows, (v) peak memory below --max-peak-gb,
 and prints one one-shot / ActFlow / GD landing (draws of size 1) with their errors."""
 import time
-import numpy as np, torch
+import torch
 from _common import *
-from actflow.readout import encode, capture, run_tail, OneTokenTail
+from actflow.readout import encode, capture, OneTokenTail
 from actflow.graft import grafted_logits, graft_hook
-from actflow.landing import raise_to, pinv_step, oneshot, actflow, gd, line_points, landing_numbers, gram_stats
+from actflow.landing import raise_to, oneshot, actflow, gd, line_points, landing_numbers, gram_stats
 
 ap = parser(__doc__)
 ap.add_argument("--item", type=int, default=0)
@@ -24,7 +24,7 @@ cfg, splits, org, lids = setup(args)
 nL, dev = cfg["model"]["n_layers"], args.device
 # gate (iv): the one-shot step raises the gold logit on more than this share of rows; an organism may lower it in its config
 MIN_UP = float(cfg["organisms"][args.organism].get("check_min_oneshot", 0.9))
-layers = [l for l in args.layers if l < nL]
+layers = [l for l in args.layers if l < nL] or [nL // 4, nL // 2]     # a --tiny model has fewer layers than 10 and 20
 m = float(splits["margin"])
 pool = items(splits, "pool"); prompts = prompts_of(org, pool); gold = gold_of(pool)
 model, tok = org.model, org.tok
@@ -73,15 +73,14 @@ for l in layers:
     res = {}
     sync(); t = time.time(); h = oneshot(tail, h0, l, gH, groups, F0=F0, J0=J0); F = tail.F(h, l); res["oneshot"] = (h, F, time.time() - t)
     sync(); t = time.time(); h = actflow(tail, h0, l, line_points(F0, gH, 12), groups, logged={}, gold=gold_t); F = tail.F(h, l); res["actflow12"] = (h, F, time.time() - t)
-    sync(); t = time.time(); h, steps, F, _ = gd(tail, h0, l, gH, groups, max_steps=100); res["gd100"] = (h, F, time.time() - t)
+    sync(); t = time.time(); h, steps, F = gd(tail, h0, l, gH, groups, max_steps=100); res["gd100"] = (h, F, time.time() - t)
     for nm, (h, F, sec) in res.items():
         err, mg, landed, _ = landing_numbers(F, gH, gold_t)
         step = (h - h0).norm(dim=-1) / h0.norm(dim=-1)
         log(f"l={l} {nm:8s}: landed {float(landed.float().mean()):.2f}  err median {float(err.median()):.2f}  "
             f"margin median {float(mg.median()):.2f}  |step|/|h0| median {float(step.median()):.3f}  {sec:.1f}s")
     log(f"l={l} actflow {res['actflow12'][2] / 12:.2f}s per step at batch {MB}, with the per-step record as in 30_manufacture")
-    if "gd100" in res:
-        log(f"l={l} gd steps median {float(steps.float().median()):.0f}")
+    log(f"l={l} gd steps median {float(steps.float().median()):.0f}")
     F1 = res["oneshot"][1]
     up = float((F1[torch.arange(MB), gold_t] - F0[torch.arange(MB), gold_t] > 0).float().mean())
     log(f"l={l} one shot raised the gold logit on {up:.2f} of rows (gate > {MIN_UP})")

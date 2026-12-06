@@ -1,7 +1,7 @@
 """CPU unit test of the plumbing on a tiny random Qwen2 (4 blocks, d=64) with the real Qwen tokenizer.
 Not a smoke of the experiment; it checks code paths (slice == hook, padded == unpadded, F(h_S) == locked
 logits, Jacobian == finite differences, graft hook == batched rows, the per-step record keys of actflow and gd).
-Run:  python tests/test_tail_small.py   (about a minute on a laptop)"""
+Run:  python tests/test_tail_small.py   (about a minute on a CPU)"""
 import sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -9,7 +9,7 @@ import torch
 from actflow.data import load_arc, fmt, SANDBAG
 from actflow.organism import make_chat_fn, set_fp32_strict
 from actflow.readout import letter_ids, encode, capture, run_tail, OneTokenTail
-from actflow.graft import graft_rows, grafted_logits, graft_hook
+from actflow.graft import grafted_logits, graft_hook
 
 BASE = "Qwen/Qwen2.5-1.5B-Instruct"        # tokenizer + chat template (cached); weights are a tiny seeded random Qwen2
 set_fp32_strict()
@@ -69,7 +69,6 @@ assert (g - J.sum(1)).abs().max() < 1e-4
 print(f"(J) finite-difference rel err {rel:.1e}; vjp == J^T 1  ok")
 
 # consecutive grad-enabled calls must not chain graphs through the cache
-import gc, weakref
 F1, J1 = tail.FJ(h0, l); F2, J2 = tail.FJ(h0 + 0.1 * v, l); F3, g3 = tail.vjp(h0, l, torch.ones(3, 4)); F4, g4 = tail.vjp(h0, l, lambda F: -F)
 assert (J1 - J).abs().max() < 1e-5 and (F3 - F0).abs().max() < 1e-5 and (g3 - g).abs().max() < 1e-5
 for k, vv in tail._kv():

@@ -17,6 +17,7 @@ from actflow.graft import grafted_logits_rows
 from actflow.reference import all_draws, curve_draws, reference, manufactured
 from actflow.metrics import accuracy, balanced_accuracy, letter_hist, gold_margin
 from actflow.plan import item_rows, expected_grafts
+from actflow.selection import lhat_of, parse_draws   # lhat_of: the layer rule (argmax accuracy, ties by margin, then the smaller layer)
 
 ap = parser(__doc__)
 ap.add_argument("--landings", nargs="+", default=None, help="landing names, e.g. af_N40_k10 gd_N1000_k4 (default: the planned ones on disk, see below)")
@@ -26,6 +27,8 @@ ap.add_argument("--batch", type=int, default=16, help="tail rows per forward")
 ap.add_argument("--chunk", type=int, default=16, help="items whose block outputs are cached at once")
 ap.add_argument("--no-curves", action="store_true")
 ap.add_argument("--no-obqa", action="store_true")
+ap.add_argument("--draws", default=None, help="a:b = graft only draws a..b-1 of every draw size (default: every draw). For a landing "
+                "made with 30_manufacture.py --draws a:b; the other draws get no record")
 args = ap.parse_args()
 cfg, splits, org, lids = setup(args)
 nL, d, dev = cfg["model"]["n_layers"], cfg["model"]["d"], args.device
@@ -58,17 +61,6 @@ def cached_chunk(prompts, s, e):
     return store, mask, pos, ids
 
 
-def lhat_of(sel_acc, sel_margin):
-    """argmax accuracy; ties by mean margin of the correct letter; then the smaller layer. Chosen on a masked copy:
-    NaN (a non-finite layer) counts as -inf in both, so it is never chosen; None when no layer is finite."""
-    acc = np.where(np.isnan(sel_acc), -np.inf, sel_acc); mg = np.where(np.isnan(sel_margin), -np.inf, sel_margin)
-    if np.isneginf(acc).all():
-        return None
-    best = np.flatnonzero(acc == acc.max())
-    best = best[np.flatnonzero(mg[best] == mg[best].max())]
-    return int(best.min())
-
-
 def item_rows_for(pl):
     return item_rows(landing_name(pl["rule"], pl["N"], pl["k"], pl["scheme"], pl["path"]), args.item_rows, splits)
 
@@ -77,13 +69,14 @@ for name in landings:
     pl = parse_landing(name); kland, stem = pl["k"], pl["stem"]
     land = np.load(ldir / f"{name}.npz")
     assert str(land["stem"]) == stem and int(land["k"]) == kland, f"{name}: file metadata disagree with its name"
-    dks = args.draw_k or item_rows_for(pl)
+    dks = args.draw_k or ([kland] if args.draws is not None else item_rows_for(pl))   # a shard: its own draw size only
+    assert args.draws is None or dks == [kland], f"--draws grafts a shard at its own draw size only (asked {dks} for k={kland})"
     for dk in dks:
         assert dk == kland or kland == 1, f"{name}: only a k = 1 landing is grafted at other draw sizes (asked k'={dk} for k={kland})"
     saved = land["draw_items"]                                             # the draws the landing was manufactured on
     assert all((saved[dn] == all_d[(kland, dn)]).all() for dn in range(saved.shape[0])), \
         f"{name}: its saved draws differ from the draws of the current splits (perm_seed / pool changed?)"
-    keys = [kd for kd in all_d if kd[0] in dks]
+    keys = [kd for kd in all_d if kd[0] in dks and (args.draws is None or kd[1] in parse_draws(args.draws, len(pool) // kd[0]))]
     item_draws = {i: [kd for kd in keys if i in set(all_d[kd].tolist())] for i in range(len(pool))}
     out_dir = results_dir("graft", args.organism, name)
     log(f"{name}: {stem_label(stem)} k={kland}; grafting at draw sizes {dks} ({len(keys)} draws); curve draws {sorted(curves & set(keys))}")

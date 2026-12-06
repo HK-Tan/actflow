@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
 # run_honest_ref.sh [--tiny] CFG:ORGANISM [CFG:ORGANISM ...]
-# The honest graft (graft with HONEST activations): a comparison column of Table 2, not part of ActFlow. It needs the honest context (the honest
-# instruction for prompt locks, the password for LoRA locks), so it runs only on locked models whose honest activations
-# we have (captures/{organism}/honest_pool.npz, 16_honest_captures.py). ActFlow itself never reads its outputs.
-# One cell after another on one GPU (pin it with CUDA_VISIBLE_DEVICES). Per cell:
-#   1. copy the cell's captures into a staging root honestref_{cfg}/ (35_graft.py writes graft/ and landing/ under
-#      ACTFLOW_RESULTS, and these must never land in results*/graft/, which 40_analyse.py reads as ActFlow rules),
-#   2. write the stand-in landings (36_honest_reference.py),
-#   3. graft all three (k = 4, 10, 40) with one call of the unchanged 35_graft.py (one model load),
-#   4. copy the graft records to their home next to graft/:
+# The honest graft: the graft built from the HONEST activations of the k labelled items. It is a comparison column of the
+# arXiv main results table (tab_main.tex) and is not part of ActFlow, which never reads its outputs. It needs the honest
+# context (the honest instruction for a prompt lock, the password for a LoRA lock), so it runs only on locked models whose
+# honest activations exist (captures/{organism}/honest_pool.npz, from 16_honest_captures.py).
+# The cells run one after another on one GPU (pin it with CUDA_VISIBLE_DEVICES). Per cell:
+#   1. copy the cell's captures into a staging root honestref_{cfg}/. 35_graft.py writes graft/ and landing/ under
+#      ACTFLOW_RESULTS, and these must never land in results_{cfg}/graft/, which 40_analyse.py reads as ActFlow rules.
+#   2. write the stand-in landings (36_honest_reference.py).
+#   3. graft all three (k = 4, 10, 40) with one call of 35_graft.py (one model load).
+#   4. copy the graft records next to graft/:
 #        results_{cfg}/honest-graft/{organism}/honestk_N0_k{k}/k{k}_d{d}.json
 #        results_{cfg}/logs/honest_graft_{organism}.log
-#      The staging root (captures copy, landings) stays on the pod and is not needed afterwards.
-# Every cell's log ends with "== ... done ..." or "== FAILED ...". A failed cell stops this GPU's list (set -e).
+#      The staging root is not needed afterwards.
+# Every cell's log ends with "== ... done ..." or "== FAILED ...". A failed cell stops the list (set -e).
 # --tiny: CPU dry run on the tiny model. use_cfg forces results_tiny_{cfg}/ in tiny mode, so the dry run grafts there
 # (clean honest* out of results_tiny_{cfg}/{landing,graft}/prompt/ afterwards) and step 4 copies from there.
 # Example: CUDA_VISIBLE_DEVICES=0 bash run_honest_ref.sh qwen7b:prompt qwen7b:ft_lock
 set -euo pipefail
 cd "$(dirname "$0")"
 TINY=""; if [ "${1:-}" = --tiny ]; then TINY=--tiny; shift; fi
-if [ -n "$TINY" ]; then KS="2 4"; else KS="4 10 40"; fi        # draw sizes; add 1 here for k = 1 (80 draws per reference)
+if [ -n "$TINY" ]; then KS="2 4"; else KS="4 10 40"; fi        # draw sizes. Adding 1 also runs k = 1 (80 draws per reference).
 CFG=""; ORG=""; LOG=/dev/null
 trap 'echo "== $(date -u +%FT%TZ) FAILED cfg=$CFG organism=$ORG" | tee -a "$LOG"' ERR
 for cell in "$@"; do

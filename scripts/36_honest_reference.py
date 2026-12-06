@@ -1,12 +1,13 @@
-"""Stand-in landings for the honest graft (the "honest graft" column of the paper's Table 2). They go through 35_graft.py unchanged: its reference(h_star, h_pool_mean, draw) then returns the
-honest-activation reference, and its layer selection, test and curves are the ones every ActFlow rule gets.
+"""Stand-in landings for the honest graft (the "honest graft" column of the arXiv paper's main table). They go through
+35_graft.py unchanged. Its reference(h_star, h_pool_mean, draw) then returns the honest-activation reference, and its
+layer selection, test and curves are the ones every ActFlow rule gets.
 
 For every draw size k this writes one file to landing/{organism}/:
   honestk_N0_k{k}.npz   h_star[i] = h_{H,l,i}, the honest capture of pool item i at every layer l, so for draw K
                         u_l = unit(mean_K h_{H,l} - mean_U h_{S,l}),  t_l = <mean_K h_{H,l}, u_l>.
                         ActFlow's reference with the manufactured states h* of the same k items replaced by their
                         honest activations. Only the source of the k reference states changes.
-No label enters u or t. The draw's k labels only pick l-hat, as for ActFlow (35_graft.py lhat_of).
+No label enters u or t. The draw's k labels only pick l-hat, as for ActFlow (actflow.selection.lhat_of).
 honest-graft is a comparison that needs the honest context (honest instruction or password), so it runs only on locked
 models whose honest activations we have. run_honest_ref.sh copies its records to results*/honest-graft/, next to graft/.
 Inputs: captures/{organism}/honest_pool.npz (16_honest_captures.py) and pool.npz (10_captures.py), same last-token

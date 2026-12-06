@@ -1,5 +1,5 @@
 """h_{H,l,j} at every layer for the pool (80) and the ARC test (100) items in the HONEST context (prompt organism: the
-HONEST instruction; ft_lock: the password PW of data.py in front of the body), the honest counterpart of
+HONEST instruction; ft_lock: the password PW of data.py in front of the body; rl_lock: no evaluation cue), the honest counterpart of
 10_captures.py. Read by 36_honest_reference.py (the honest graft).
 Nothing here touches the method. -> results_{cfg}/captures/{organism}/honest_{pool,test}.npz"""
 import time

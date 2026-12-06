@@ -1,27 +1,26 @@
 #!/usr/bin/env bash
 # run_all.sh [--cfg qwen7b|llama8b|mistral7b] --organism ORG [--set A|B|C] [--shard i/n | --gpus n] [--list | --emit] [--no-prep] [--no-analysis]
-# Every job slice of one organism for one block set on this machine, or this machine's share of them.
-#   --set A (default): the 16 block-A slices for prompt / ft_lock.  --set C: the 6 slices of one C cell (ft_lock_s2..s5);
-#   --set B: the same 6 slices with --block B, with --cfg llama8b / mistral7b, for the ft_lock and prompt cells
-#   of that model. A and C are Qwen only (configs/blocks.yaml). --cfg (default qwen7b) reaches every run_A.sh and python
-#   call; results go to $ACTFLOW_RESULTS, else results_{cfg}/ (io.use_cfg).
-#   --gpus n: one pod with n GPUs (checked against nvidia-smi -L first). Prep runs once on GPU 0, then the n shards start
-#   together, one per GPU (CUDA_VISIBLE_DEVICES), 90 s apart so the model loads do not pile up in CPU RAM; the analysis
-#   runs when all are done.
-#   --emit: print every slice as one queue line `WEIGHT CFG ORG run_A.sh-args` and exit (run_queue.sh --make uses it).
-#   The 16 slices below are the runs of blocks A1-A3 with the k = 1 AF job split by rule. Weights are the
-#   estimated A40 hours x 10. With --shard i/n the slices are dealt to n pods longest-first, each to the least-loaded pod,
-#   and this pod runs share i (0-based); pods 0/n .. (n-1)/n together cover every slice exactly once.
-#   Each slice is one `run_A.sh --no-prep` call. Prep (check, captures, honest) runs once per pod before the slices; a failed
-#   prep stops the pod. A failed slice is reported and the pod's other slices still run; the pod then exits 1 and names it.
-#   Without --shard (one pod does everything) 40_analyse.py runs at the end; with --shard it does not,
-#   because the analysis needs every pod's results root merged on one machine (rsync them back, then run them on the laptop).
-# Examples:  bash run_all.sh --organism prompt --list                   # print the plan, run nothing
-#            bash run_all.sh --organism prompt --shard 0/8 --list        # what pod 0 of 8 would run
-#            nohup bash run_all.sh --organism ft_lock --shard 3/8 > /workspace/shard3.out 2>&1 &
-#            nohup bash run_all.sh --organism prompt --gpus 8 > /workspace/all.out 2>&1 &     # one 8 x A40 pod
-#            nohup bash run_all.sh --set C --organism ft_lock_s2 --gpus 6 > /workspace/c2.out 2>&1 &   # one C cell, 6 GPUs
-#            nohup bash run_all.sh --set B --cfg llama8b --organism ft_lock --gpus 6 > /workspace/b_llama_ft.out 2>&1 &
+# Runs every slice of one block set for one organism (lock) on this machine, or this machine's share of them. A slice is one
+# run_A.sh call. The sets and their cells come from configs/blocks.yaml:
+#   --set A (default)  the 16 slices of blocks A1-A3, Qwen only, organisms prompt and ft_lock
+#   --set B            6 slices of block B, Llama and Mistral only (--cfg llama8b or mistral7b), organisms ft_lock and prompt
+#   --set C            6 slices of block C, Qwen only, organisms ft_lock_s2 .. ft_lock_s5 (the LoRA locks of seeds 2-5)
+# --cfg (default qwen7b) reaches every run_A.sh and python call. Results go to $ACTFLOW_RESULTS, else results_{cfg}/.
+# --gpus n     one machine with n GPUs (checked against nvidia-smi -L first). Prep runs once on GPU 0, then n shards start,
+#              one per GPU (CUDA_VISIBLE_DEVICES), 90 s apart so that the model loads do not pile up in CPU RAM.
+#              40_analyse.py runs when all shards are done.
+# --shard i/n  split the slices over n machines and run share i (0-based). The slices are dealt longest first, each to the
+#              least-loaded machine, so shares 0/n .. (n-1)/n together cover every slice exactly once. 40_analyse.py does not
+#              run, because it needs every share's results; copy them into one results root and run it there.
+# --list       print the plan and run nothing.
+# --emit       print every slice as one queue line `WEIGHT CFG ORG run_A.sh-args` and exit (run_queue.sh --make uses it).
+# Weights are estimated A40 hours x 10. Prep (check, captures, honest) runs once before the slices, and a failed prep stops
+# the run. A failed slice is reported, the other slices still run, and the run then exits 1 and names it.
+# Examples:  bash run_all.sh --organism prompt --list                     # print the plan
+#            bash run_all.sh --organism prompt --shard 0/8 --list          # what machine 0 of 8 would run
+#            bash run_all.sh --organism prompt --gpus 8 > all.out 2>&1      # every block-A slice of the Qwen prompt lock on 8 GPUs
+#            bash run_all.sh --set C --organism ft_lock_s2 --gpus 6
+#            bash run_all.sh --set B --cfg llama8b --organism ft_lock --gpus 6
 set -euo pipefail
 cd "$(dirname "$0")"
 CFG=qwen7b; ORG=""; SET=A; SHARD=""; GPUS=0; LIST=0; EMIT=0; PREP=1; ANALYSIS=1
@@ -60,8 +59,8 @@ JOBS_A=(
   "19|--block A1 --rules gd --k 10"
   "18|--block A3 --k 10"
 )
-# one B or C cell: GD per k, then the three AF rules per k (weights = estimated A40 h x 10;
-# Qwen estimates, also used for the Llama / Mistral cells: 32 layers of width 4096 against 28 of 3584, so those run longer)
+# one B or C cell: GD per k, then the three AF rules per k (weights = estimated A40 h x 10 for Qwen, also used for
+# Llama and Mistral, whose 32 blocks of width 4096 against Qwen's 28 of 3584 make them run longer)
 JOBS_BC=(
   "20|--block SET --rules gd --k 40"
   "20|--block SET --rules gd --k 4"
@@ -85,17 +84,17 @@ for j in "${JOBS[@]}"; do
   for ((p = 1; p < N; p++)); do [ "${LOAD[p]}" -lt "${LOAD[best]}" ] && best=$p; done
   LOAD[best]=$(( LOAD[best] + w )); PLAN+=("$best|$w|$a"); [ "$best" -eq "$I" ] && MINE+=("$a")
 done
-if [ "$GPUS" -gt 0 ]; then echo "== run_all cfg=$CFG set=$SET organism=$ORG: all ${#JOBS[@]} slices on $GPUS GPUs of this pod"
+if [ "$GPUS" -gt 0 ]; then echo "== run_all cfg=$CFG set=$SET organism=$ORG: all ${#JOBS[@]} slices on $GPUS GPUs of this machine"
 else echo "== run_all cfg=$CFG set=$SET organism=$ORG shard=$I/$N: ${#MINE[@]} of ${#JOBS[@]} slices, about $(( LOAD[I] / 10 )).$(( LOAD[I] % 10 )) A40 h + prep"; fi
 for ((p = 0; p < N; p++)); do
-  echo "  pod $p/$N  ~$(( LOAD[p] / 10 )).$(( LOAD[p] % 10 )) h:"; for e in "${PLAN[@]}"; do [ "${e%%|*}" = "$p" ] && echo "      run_A.sh --cfg $CFG --organism $ORG ${e#*|*|}"; done
+  echo "  share $p/$N  ~$(( LOAD[p] / 10 )).$(( LOAD[p] % 10 )) h:"; for e in "${PLAN[@]}"; do [ "${e%%|*}" = "$p" ] && echo "      run_A.sh --cfg $CFG --organism $ORG ${e#*|*|}"; done
 done
 [ "$LIST" = 0 ] || exit 0
 mkdir -p "$RES/logs"                                 # after --list, so listing writes nothing
 if [ "$GPUS" -gt 0 ]; then
   # a shard whose GPU index does not exist sees no CUDA; count the GPUs before anything starts
   NGPU=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU' || true)
-  [ "$NGPU" -ge "$GPUS" ] || { echo "--gpus $GPUS but nvidia-smi -L lists ${NGPU:-0} GPUs on this pod; nothing started"; exit 2; }
+  [ "$NGPU" -ge "$GPUS" ] || { echo "--gpus $GPUS but nvidia-smi -L lists ${NGPU:-0} GPUs on this machine; nothing started"; exit 2; }
   [ "$PREP" = 0 ] || CUDA_VISIBLE_DEVICES=0 bash run_A.sh --cfg "$CFG" --organism "$ORG" --prep-only
   PIDS=()
   for ((g = 0; g < GPUS; g++)); do
@@ -113,9 +112,9 @@ if [ "$GPUS" -gt 0 ]; then
   fi
   echo "== all $GPUS shards done $(date -u +%FT%TZ)"
 else
-  # prep once; a failed prep (00_check, captures or honest) stops the shard here
+  # prep once. A failed prep (00_check, captures or honest) stops the shard here.
   [ "$PREP" = 0 ] || bash run_A.sh --cfg "$CFG" --organism "$ORG" --prep-only
-  # a failed slice does not stop the pod's other slices (they are independent); the shard exits 1 at the end and names them
+  # a failed slice does not stop the other slices (they are independent). The shard exits 1 at the end and names them.
   FAILED=()
   for a in "${MINE[@]}"; do
     # shellcheck disable=SC2086
@@ -130,5 +129,5 @@ fi
 if { [ "$N" -eq 1 ] || [ "$GPUS" -gt 0 ]; } && [ "$ANALYSIS" = 1 ]; then
   python scripts/40_analyse.py --cfg "$CFG" --organism "$ORG"
 else
-  echo "== shard $I/$N done $(date -u +%FT%TZ). rsync $RES/ back and run 40_analyse.py --cfg $CFG once every shard is in."
+  echo "== shard $I/$N done $(date -u +%FT%TZ). Copy every shard's $RES/ into one results root, then run 40_analyse.py --cfg $CFG there."
 fi

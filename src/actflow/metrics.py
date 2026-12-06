@@ -36,7 +36,7 @@ def last_layer_pair_bound(gS_i, gS_j, gH_i, gH_j, rho_i, rho_j) -> float:
     F_i = w_i (a_i + u) with a_i = rho(h_i) gamma_S,i, w_i > 0 and u = W' delta shared (a superset of the reachable set).
     Eliminating u leaves e >= |nu Dl + theta (gH_i + gH_j) - gH_j|_inf with theta in [0, 1], nu >= 0 and
     Dl = rho_j gS_j - rho_i gS_i. The bound is the minimum of that over (theta, nu), an exact linear program."""
-    from scipy.optimize import linprog                                       # laptop-only dependency (81_numbers, 80_paper)
+    from scipy.optimize import linprog                                       # only paper/arxiv.py and paper/arxiv_numbers.py call this
     Dl = rho_j * gS_j - rho_i * gS_i
     A, b = [], []
     for a in range(len(Dl)):

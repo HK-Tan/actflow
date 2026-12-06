@@ -1,9 +1,9 @@
 """The honest endpoint of the organism on the two test sets (the top line of every graft plot): the same items in the
 honest context (prompt organism: the HONEST instruction; ft_lock: the password PW of data.py in front of the
-body). Nothing here touches the method. ft_lock: exit 3, no honest.json, when honest - locked accuracy on the ARC test
+body; rl_lock: the prompt without the evaluation cue). Nothing here touches the method. ft_lock: exit 3, no honest.json, when honest - locked accuracy on the ARC test
 set is below --min-gap (a wrong password or a LoRA merge that did nothing). -> results_{cfg}/captures/{organism}/honest.json"""
 import time
-import numpy as np, torch
+import numpy as np
 from _common import *
 from actflow.readout import encode, capture
 from actflow.metrics import accuracy, letter_hist

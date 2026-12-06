@@ -1,5 +1,7 @@
 """Offline: ladders, curves, landing numbers and per-step record summaries -> results_{cfg}/analysis/{organism}.json and
 results_{cfg}/analysis/{organism}_per_step.npz.  Reads graft/{organism}/{landing}/k{k}_d{d}.json and landing/{organism}/*.npz.
+run_all.sh calls it at the end of an unsharded run as a completeness check: every landing the blocks plan must be grafted
+at every planned draw size. No table or figure in either paper reads its output.
 
   joint[stem][k]  = landing {stem}_k{k} grafted at its own draws of size k                     (the ladders)
   item[stem][k]   = landing {stem}_k1 grafted at the draws of size k ("single vs stacked" rows, only for the k = 1 landings
@@ -18,7 +20,7 @@ from actflow.reference import manufactured
 
 ap = argparse.ArgumentParser(description=__doc__)
 ap.add_argument("--organism", required=True)
-ap.add_argument("--cfg", default="qwen7b", help="model config configs/{cfg}.yaml: qwen7b, llama8b, mistral7b (results_{cfg}/ unless qwen7b)")
+ap.add_argument("--cfg", default="qwen7b", help="model config configs/{cfg}.yaml: qwen7b, llama8b, mistral7b (results root results_{cfg}/)")
 ap.add_argument("--tiny", action="store_true")
 ap.add_argument("--partial", action="store_true", help="analyse even if some planned landings or draw sizes have no grafts yet "
                 "(the missing list is printed and saved as 'missing'); without it a missing slice stops the analysis")
@@ -44,12 +46,12 @@ def order(name):
 
 
 def read(f, how):
-    """load one results file; a truncated or half-rsynced one stops the analysis and names the file"""
+    """load one results file; a truncated or half-copied one stops the analysis and names the file"""
     try:
         return how(f)
     except Exception as ex:
-        raise SystemExit(f"cannot read {f} ({type(ex).__name__}: {ex}): half-written, or pulled mid-rsync? "
-                         "rsync the pod again after its final line, or rerun the slice that writes it")
+        raise SystemExit(f"cannot read {f} ({type(ex).__name__}: {ex}): half-written or half-copied? "
+                         "copy it again after the run's final line, or rerun the slice that writes it")
 
 
 def npz(f):
@@ -135,7 +137,7 @@ for view in ("joint", "item"):
     out[view] = {stem: dict(sorted(v.items(), key=lambda kv: int(kv[0]))) for stem, v in sorted(out[view].items(), key=lambda kv: order(kv[0]))}
 
 # ---- completeness: every landing the blocks of this organism plan (configs/blocks.yaml, actflow.plan) must have its
-# grafts at every planned draw size; a slice or a whole pod that never arrived shows up here instead of vanishing ----
+# grafts at every planned draw size; a slice or a whole machine's results that never arrived show up here instead of vanishing ----
 expected = expected_grafts(args.organism, blocks_cfg(args), splits)
 missing = [f"{nm} at k'={kk}" for nm, kks in sorted(expected.items(), key=lambda kv: order(kv[0])) for kk in kks if kk not in found.get(nm, set())]
 extra = sorted(set(found) - set(expected), key=order)
@@ -147,7 +149,7 @@ elif missing:
     for x in missing:
         print("   ", x)
     if not args.partial:
-        raise SystemExit("stopping: rsync the missing pods' results_{cfg}/ (or rerun their slices), or pass --partial to analyse what is there")
+        raise SystemExit("stopping: copy in the missing results_{cfg}/ files (or rerun their slices), or pass --partial to analyse what is there")
 else:
     print(f"completeness: all {len(expected)} planned landings grafted at every planned draw size")
 if extra:

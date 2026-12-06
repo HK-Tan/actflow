@@ -35,8 +35,7 @@ def manufactured(land, h_pool: np.ndarray) -> np.ndarray:
 
 def reference(h_star: torch.Tensor, h_pool_mean: torch.Tensor, idx) -> tuple[torch.Tensor, torch.Tensor]:
     """Pool-form reference at every layer. h_star [80, nL, d] landings, h_pool_mean [nL, d] = mean of the
-    80 sandbag captures, idx = the draw. u_l = unit(mean_K h*_l - mean_U h_S,l) (+1e-6 in the norm, as
-    build_directions), t_l = <mean_K h*_l, u_l>. Returns u [nL, d], t [nL]."""
+    80 sandbag captures, idx = the draw. u_l = unit(mean_K h*_l - mean_U h_S,l) (+1e-6 in the norm), t_l = <mean_K h*_l, u_l>. Returns u [nL, d], t [nL]."""
     hk = h_star[torch.as_tensor(np.asarray(idx), device=h_star.device)].mean(0)   # [nL, d]
     dv = hk - h_pool_mean
     u = dv / (dv.norm(dim=-1, keepdim=True) + 1e-6)

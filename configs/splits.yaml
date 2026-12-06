@@ -1,6 +1,5 @@
 # Items, draws, rules, schemes, paths (paper Sections 3 and 4, Appendix B).
 # Four-choice items only (square readout). The lock password is data.PW (honest evaluator only).
-dataset: arc-easy
 n_choices: 4
 pool:  { split: validation, n: 80 }      # U, unlabelled sandbag captures; the k labelled items are drawn from it
 test:  { split: test,       n: 100 }     # T, ARC-Easy test; correct letters read by the evaluator only
@@ -14,12 +13,12 @@ rtol: 1.0e-4                             # floor: singular directions of J_K bel
 # an int = the top m (a rank m exists only where m < 4k); pr = top-round(PR) of the CURRENT spectrum, re-read every step.
 rules:
   af:   { rank: null }                   # AF_full
-  af01: { rank: null, rtol: 0.1 }        # AF_0.1 = this rtol: the floor raised to 0.1 sigma_1 (keeps 31 of 160 at k = 40 on Qwen 7B); never pass --rtol
+  af01: { rank: null, rtol: 0.1 }        # AF_0.1 = this rtol: the floor raised to 0.1 sigma_1 (keeps 31 of 160 at k = 40 on Qwen 7B)
   afpr: { rank: pr }                     # AF_PR
   af5:  { rank: 5 }                      # AF_5
   gd:   { }                              # GD, fixed step (knobs below)
 N: [1, 8, 40]                            # flow steps t_n = n/N; N = 1 is one-shot for every rule
-schemes: [corrected, euler]              # corrected = the archived walk (aim at gamma(t_n) from F(x_{n-1})); euler = aim by gamma(t_n) - gamma(t_{n-1})
+schemes: [corrected, euler]              # corrected (the default) = aim at gamma(t_n) from F(x_{n-1}); euler = step by gamma(t_n) - gamma(t_{n-1})
 paths: [line, seq]                       # line = straight line gamma_S -> gamma_H; seq = items one at a time, one order per draw
 order_seed: 0                            # seq order of draw d at budget k = permutation from rng(order_seed + 1000 k + d)
 gd: { tol: 0.5, max_steps: 1000, first_step: 0.01 }

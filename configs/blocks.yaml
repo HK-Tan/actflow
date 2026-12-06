@@ -8,7 +8,7 @@
 #   A3  the same two locks on the sequential path at N = 40 (fig_ladder (c) and tab_general, "seq.")
 #   B   Llama and Mistral prompt and LoRA locks: AF_full, AF_PR, AF_5 and GD at N = 40, k = 4, 10, 40 (tab_main, fig_ladder (a))
 #   C   B's design on the Qwen LoRA locks of seeds 2 to 5 (tab_seeds)
-# The file names are the outputs of scripts/80_paper.py.
+# The file names are the outputs of paper/arxiv.py.
 # The Llama and Mistral cells run with --cfg llama8b / mistral7b (configs/{llama8b,mistral7b}.yaml, results_{cfg}/).
 # ft_lock is the Qwen LoRA lock of seed 1 (adapter folder seed0); ft_lock_s2..s5 are seeds 2 to 5 (adapter folders seed1..4).
 A1: { organisms: [prompt, ft_lock], rules: [af, af01, afpr, af5, gd], N: [1, 8, 40], scheme: corrected, path: line, k: [1, 4, 10, 40] }

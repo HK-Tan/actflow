@@ -1,10 +1,33 @@
 __pycache__/
+*.pyc
 *.egg-info/
-adapters/
-results_*/
 .venv/
 .DS_Store
+nohup.out
 
-# honest-activation reference graft (run_honest_ref.sh): pod outputs, not code
+# model weights and results: not in git
+adapters/
+results_*/
+
+# honest-activation reference graft (run_honest_ref.sh): run outputs, not code
 honestref*/
 honestref*_summary.json
+
+# job queues, their lock and failure markers, and their logs (run_jobs.sh)
+queue*.txt
+*.failed
+*.lock
+!uv.lock
+logs_jobs/
+
+# tables and figures written by paper/
+paper/out/
+
+# secrets: never in git
+.env
+hf*.txt
+*token*
+
+# local copies of code, adapters and results for remote machines, and their launch tools. Local only, never in git.
+pod_bundle/
+pod_tools_nr/

@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # run_A.sh [--cfg qwen7b|llama8b|mistral7b] --organism ORG --block A1|A2|A3|B|C [--rules ...] [--k ...] [--N ...] [--tag NAME]
 #          [--item-rows final|all|none] [--no-prep | --prep-only]
-# One job = the flows of one slice of a block, then the grafts of exactly the landings that slice produced, on one GPU.
-# Slices are independent, so any number of them run at once on different GPUs.
-#   prep (once per organism per machine, ~5 min): 00_check -> 10_captures -> 15_honest
-#   flows: 30_manufacture.py --block ... -> landing/{organism}/*.npz + produced_{tag}.txt
+# One job on one GPU: the flows of one slice of a block (configs/blocks.yaml), then the grafts of exactly the landings that
+# slice produced. Slices are independent, so any number of them can run at once on different GPUs.
+#   prep (once per organism and results root, about 5 min): 00_check -> 10_captures -> 15_honest. Each step is skipped
+#        when its output exists. --no-prep skips all three, --prep-only runs only them.
+#   flows:  30_manufacture.py --block ... -> landing/{organism}/*.npz and produced_{tag}.txt
 #   grafts: 35_graft.py --landings $(cat produced_{tag}.txt)
-# --cfg (default qwen7b) picks configs/{cfg}.yaml and reaches every python call; results go to $ACTFLOW_RESULTS, else
-# results_{cfg}/ (the rule of io.use_cfg).
+# --rules, --k and --N take several values and pass on to 30_manufacture.py. --tag names the slice (default: the block and
+# these arguments). --cfg (default qwen7b) picks configs/{cfg}.yaml and reaches every python call. Results go to
+# $ACTFLOW_RESULTS, else results_{cfg}/ (io.use_cfg). The log is logs/{organism}_{tag}.log in that results root.
 # Examples:  bash run_A.sh --organism prompt --block A1 --rules af af01 afpr af5 --k 1
 #            bash run_A.sh --organism prompt --block A1 --rules gd --k 40
 #            bash run_A.sh --organism ft_lock --block A2 --k 10
@@ -22,7 +24,7 @@ while [ $# -gt 0 ]; do case "$1" in
   *) echo "unknown arg $1"; exit 2;; esac; done
 [ -n "$ORG" ] && [ -n "$BLOCK" ] || { echo "need --organism and --block"; exit 2; }
 # --rules a b c must reach python as one flag with several values
-ARGS=(); prev=""; for x in ${EXTRA[@]+"${EXTRA[@]}"}; do if [ -n "$x" ]; then ARGS+=("$x"); fi; done
+ARGS=(); for x in ${EXTRA[@]+"${EXTRA[@]}"}; do if [ -n "$x" ]; then ARGS+=("$x"); fi; done
 # the tag keeps the separators, so --N 1 8 (N_1_8) and --N 18 (N_18) cannot share a tag
 [ -n "$TAG" ] || TAG="${BLOCK}_$(echo "${ARGS[*]:-}" | sed 's/--//g; s/ /_/g')"; [ "$TAG" != "${BLOCK}_" ] || TAG="$BLOCK"
 RES=${ACTFLOW_RESULTS:-results_$CFG}
