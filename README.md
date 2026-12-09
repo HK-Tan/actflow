@@ -9,9 +9,12 @@ logits with respect to the shift and $J^{+}$ is a pseudo-inverse that keeps all 
 then picks the layer with the best accuracy on the k labels and *grafts* there. In a new prompt, at every position, the
 graft sets the residual stream's component along the shift's direction to the value that component has after the shift.
 
-**Status.** Accepted to NeurReps 2026 (Extended Abstract Track). The long version is on arXiv at
-<https://arxiv.org/abs/2609.32530>. The arXiv version currently carries an earlier title, *Activation Flow: Manufacturing
-Activations for Steering*.
+**Status.** Accepted to NeurReps 2026 (Extended Abstract Track). The paper is on arXiv at
+<https://arxiv.org/abs/2609.32530>. The long version is arXiv v2 (<https://arxiv.org/abs/2609.32530v2>), under the earlier
+title *Activation Flow: Manufacturing Activations for Steering*.
+
+[`ActFlow-NeurReps2026.pdf`](ActFlow-NeurReps2026.pdf) is a temporary copy of the NeurReps camera-ready. It stays here
+only until that version is on arXiv, so please cite and link the arXiv page.
 
 ## Install
 
